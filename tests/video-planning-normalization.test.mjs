@@ -11,6 +11,38 @@ const adaptive = JSON.parse(await readFile(new URL('./fixtures/english-roleplay-
 const raw = value => `<learning-video>${JSON.stringify(value)}</learning-video>`;
 const inspectDraft = value => inspectVideoBrief(raw(value), { scheduleDraft: true });
 
+test('private planning accepts a single bare or fenced JSON object without weakening saved-script parsing', () => {
+  for (const value of [JSON.stringify(adaptive), '```json\n' + JSON.stringify(adaptive) + '\n```']) {
+    assert.ok(inspectVideoBrief(value, { scheduleDraft: true }).brief);
+    assert.equal(inspectVideoBrief(value).brief, null);
+  }
+  for (const value of [raw(adaptive) + raw(adaptive), 'Here is the draft: ' + JSON.stringify(adaptive), '<learning-video>' + JSON.stringify(adaptive), JSON.stringify(adaptive) + JSON.stringify(adaptive)]) {
+    assert.equal(inspectVideoBrief(value, { scheduleDraft: true }).brief, null);
+  }
+});
+
+test('a formatting failure followed by short content still gets a bounded content repair', async () => {
+  const short = structuredClone(adaptive); short.scenes.pop();
+  assert.match(inspectDraft(short).issue, /建议增加约\d+个/);
+  let calls = 0;
+  const result = await planLearningVideo({ session: { id: 'two-repairs', messages: [] }, modelId: 'glm-5.3-flash', environment: {}, memory: buildStudentMemory({ questions: [], attempts: [] }), runModelOverride: async ({ context }) => {
+    calls++;
+    assert.doesNotMatch(context.systemPrompt, /第一阶段输出讲解文案/);
+    if (calls === 1) return '我来帮你整理。';
+    if (calls === 2) return raw(short);
+    assert.match(JSON.stringify(context.messages), /建议增加约\d+个/);
+    assert.match(JSON.stringify(context.messages), /需要且只允许一个完整/);
+    return raw(adaptive);
+  } });
+  assert.equal(calls, 3); assert.equal(result.brief.title, adaptive.title);
+});
+
+test('invalid scripts stop after three planning calls instead of looping indefinitely', async () => {
+  let calls = 0;
+  await assert.rejects(planLearningVideo({ session: { id: 'bounded-repairs', messages: [] }, modelId: 'glm-5.3-flash', environment: {}, memory: buildStudentMemory({ questions: [], attempts: [] }), runModelOverride: async () => { calls++; return raw({}); } }), error => error.code === 'VIDEO_BRIEF_INVALID' && error.diagnostics.length === 3);
+  assert.equal(calls, 3);
+});
+
 test('planning repairs speech windows without changing dialogue, translations, meaning or actions', async () => {
   const draft = structuredClone(adaptive);
   for (const scene of draft.scenes) for (const line of scene.dialogue) { line.start = 0; line.end = scene.seconds; }

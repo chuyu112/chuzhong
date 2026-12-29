@@ -65,7 +65,10 @@ export function createVideoGenerationService({ enabled = false, cliPath = 'libtv
       ids(projectId, nodeId);
       const node = JSON.parse(await call(['node', nodeId, '-p', projectId]));
       const state = videoNodeState(node), taskId = node.data?.taskInfo?.taskId;
-      if (state.status !== 'pending') return state;
+      if (state.status !== 'pending') {
+        const first = node.data.url?.[0], url = typeof first === 'string' ? first : first?.url;
+        return { ...state, ...(state.status === 'completed' && url ? { url } : {}) };
+      }
       if (!taskId) return { ...state, awaitingSubmission: true };
       // Official CLI 1.0.2 polls this endpoint and writes the result back to the
       // canvas. Read it directly too, so CLI/server restarts cannot strand a task.

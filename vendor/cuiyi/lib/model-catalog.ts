@@ -137,7 +137,7 @@ export const textModels: PublicModel[] = [
   },
   // Keep the stored ID so existing conversations and employee preferences survive the upgrade.
   { id: "kimi-k2.8-preview", label: "Kimi K2.8 Preview", kind: "text", description: "Kimi Code 创作、长文与图片理解模型", speed: "快", cost: "中", inputModalities: ["text", "image"] },
-  { id: "deepseek-v4-flash", label: "DeepSeek V4.1 Flash", kind: "text", description: "快速创作与原生图片理解", speed: "快", cost: "中", inputModalities: ["text", "image"] },
+  { id: "deepseek-v4-flash", label: "DeepSeek-V4.1-Flash-1017", kind: "text", description: "快速创作与原生图片理解", speed: "快", cost: "中", inputModalities: ["text", "image"] },
   {
     id: "seed-2.1-pro",
     label: "Seed 2.1 Pro",

@@ -598,7 +598,7 @@ export function providerConfig(modelId, env = process.env) {
   }
   if (modelId === "deepseek-v4-flash" || modelId === "deepseek-v4-pro") {
     const configuredFlashModel = env.DEEPSEEK_MODEL?.trim();
-    // Official legacy Flash aliases now route to V4.1; use the canonical name
+    // Official legacy Flash aliases now route to V4.1-Flash-1017; use the canonical name
     // even when an existing server still carries the old default in its env.
     const flashModel = !configuredFlashModel || ["deepseek-v4-flash", "deepseek-v4-flash-vision-exp"].includes(configuredFlashModel)
       ? "deepseek-flash"
@@ -1359,7 +1359,7 @@ export async function runOpenAIResponsesModel(job, prompt, options = {}) {
   const provider = providerConfig(providerModelId, env);
   const modelLabel = providerModelId === "gpt-6.1-sol" ? "GPT-6.1 Sol"
     : providerModelId === "gpt-6-luna" ? "GPT-6 Luna"
-    : providerModelId === "deepseek-v4-flash" ? "DeepSeek V4.1 Flash"
+    : providerModelId === "deepseek-v4-flash" ? "DeepSeek-V4.1-Flash-1017"
     : providerModelId === "deepseek-v4-pro" ? "DeepSeek V4 Pro"
       : providerModelId === "gpt-5.6-sol" ? "MY GPT-6 Sol"
         : providerModelId === "gpt-5.6-luna" ? "MY GPT-6 Luna"

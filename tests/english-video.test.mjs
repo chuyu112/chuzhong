@@ -5,8 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
-import { fileURLToPath } from 'node:url';
-import { validateVideoBrief, buildVideoPrompt } from '../server/video-prompt.mjs';
+import { validateVideoBrief, buildVideoPrompt, inspectVideoBrief } from '../server/video-prompt.mjs';
 import { planLearningVideo } from '../server/video-planner.mjs';
 import { englishSubtitleAss, englishSubtitleCues } from '../server/video-subtitles.mjs';
 import { createVideoGenerationService } from '../server/video-generation.mjs';
@@ -153,13 +152,13 @@ test('an English task retains its script across restart so subtitles cannot disa
   } finally { await rm(directory, { recursive: true, force: true }); }
 });
 
-test('provider downloads and burns English subtitles while preserving 30 seconds, 480p and audio', { timeout: 45000 }, async () => {
+for (const sample of [brief, inspectVideoBrief(`<learning-video>${JSON.stringify(adaptive)}</learning-video>`, { scheduleDraft: true }).brief]) test(`v${sample.teachingVersion} video replaces generated caption artifacts while preserving 30 seconds, 480p and audio`, { timeout: 45000 }, async () => {
   const directory = await mkdtemp(join(tmpdir(), 'english-video-test-'));
   try {
     const input = join(directory, 'input.mp4');
-    await exec('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'color=c=0x657e83:s=854x480:r=12:d=30', '-f', 'lavfi', '-i', 'anullsrc=r=24000:cl=mono', '-t', '30', '-c:v', 'libx264', '-preset', 'ultrafast', '-c:a', 'aac', '-pix_fmt', 'yuv420p', input]);
+    await exec('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'color=c=0x657e83:s=854x480:r=12:d=30', '-f', 'lavfi', '-i', 'anullsrc=r=24000:cl=mono', '-t', '30', '-vf', 'drawbox=x=0:y=ih*0.75:w=iw:h=ih*0.25:color=white:t=fill', '-c:v', 'libx264', '-preset', 'ultrafast', '-c:a', 'aac', '-pix_fmt', 'yuv420p', input]);
     const source = await readFile(input), calls = [];
-    const provider = createVideoGenerationService({ recognizeSpeech: async () => ({ duration: 30, words: englishSubtitleCues(brief).flatMap(cue => { const words = cue.text.match(/[A-Za-z]+(?:['’][A-Za-z]+)*/g); return words.map((word, i) => ({ word, start: cue.start + i * (cue.end - cue.start) / words.length, end: cue.start + (i + 1) * (cue.end - cue.start) / words.length - .01, probability: .99 })); }) }), execImpl: async (file, args, options) => {
+    const provider = createVideoGenerationService({ recognizeSpeech: async () => ({ duration: 30, words: englishSubtitleCues(sample).flatMap(cue => { const words = cue.text.match(/[A-Za-z]+(?:['’][A-Za-z]+)*/g); return words.map((word, i) => ({ word, start: cue.start + i * (cue.end - cue.start) / words.length, end: cue.start + (i + 1) * (cue.end - cue.start) / words.length - .01, probability: .99 })); }) }), execImpl: async (file, args, options) => {
       calls.push(file);
       const checkedArgs = [...args];
       if (file === 'ffmpeg') checkedArgs[checkedArgs.indexOf('-loglevel') + 1] = 'info';
@@ -167,9 +166,11 @@ test('provider downloads and burns English subtitles while preserving 30 seconds
       if (file === 'ffmpeg') assert.doesNotMatch(result.stderr, /Error opening font|Glyph .*not found|failed to find.*font/i);
       return result;
     }, fetchImpl: async () => new Response(source) });
-    const result = await provider.download('project', 'node', 'https://cdn.liblib.cloud/test.mp4', brief);
+    const result = await provider.download('project', 'node', 'https://cdn.liblib.cloud/test.mp4', sample);
     assert.equal(result.subtitleLanguage, 'en'); assert.equal(result.height, 480); assert.equal(result.width, 854); assert.ok(Math.abs(result.duration - 30) < 0.1); assert.equal(calls.filter(file => file === 'ffmpeg').length, 1);
     const output = join(directory, 'captioned.mp4'); await writeFile(output, result.buffer);
-    await exec('ffmpeg', ['-v', 'error', '-y', '-ss', '23', '-i', output, '-frames:v', '1', fileURLToPath(new URL('../artifacts/english-subtitle-check.png', import.meta.url))]);
+    const { stdout: pixel } = await exec('ffmpeg', ['-v', 'error', '-ss', '1', '-i', output, '-vf', 'crop=2:2:8:400', '-frames:v', '1', '-f', 'rawvideo', '-pix_fmt', 'rgb24', 'pipe:1'], { encoding: 'buffer' });
+    assert.ok(pixel.length === 12 && [...pixel].every(channel => channel < 55), 'model-rendered captions must be covered by the opaque caption area');
+    await exec('ffmpeg', ['-v', 'error', '-y', '-ss', '23', '-i', output, '-frames:v', '1', join(directory, 'subtitle-check.png')]);
   } finally { await rm(directory, { recursive: true, force: true }); }
 });

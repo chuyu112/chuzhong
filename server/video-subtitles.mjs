@@ -2,7 +2,7 @@ import { mkdtemp, writeFile, readFile, mkdir, copyFile, rm } from 'node:fs/promi
 import { existsSync } from 'node:fs';
 import { join, extname } from 'node:path';
 import { tmpdir } from 'node:os';
-import { validateVideoBrief } from './video-prompt.mjs';
+import { validateVideoBrief } from './video-brief.mjs';
 import { alignEnglishCues, recognizeVideoSpeech } from './video-audio-alignment.mjs';
 
 const timestamp = seconds => { const cs = Math.round(seconds * 100); return `0:${String(Math.floor(cs / 6000)).padStart(2, '0')}:${String(Math.floor(cs / 100) % 60).padStart(2, '0')}.${String(cs % 100).padStart(2, '0')}`; };
@@ -73,9 +73,10 @@ export async function addEnglishSubtitles(buffer, brief, { execImpl, ffmpegPath 
     const transcript = await recognizeSpeech(join(directory, 'source.mp4'), directory, { execImpl });
     const cues = alignEnglishCues(englishSubtitleCues(brief), transcript);
     await writeFile(join(directory, 'subtitles.ass'), englishSubtitleAss(brief, fontName, chineseFontName, cues));
-    // Legacy footage can already contain misspelled model-rendered English.
-    // Replace that reserved caption area before adding reviewed bilingual text.
-    const captionBand = brief.teachingVersion ? '' : 'drawbox=x=0:y=ih*0.8:w=iw:h=ih*0.2:color=0x172128:t=fill,';
+    // Wan can draw invented captions even when the prompt forbids them, on
+    // current as well as legacy scripts. Replace the reserved bottom quarter
+    // with an opaque band before adding reviewed, audio-aligned subtitles.
+    const captionBand = 'drawbox=x=0:y=ih*0.75:w=iw:h=ih*0.25:color=0x172128:t=fill,';
     await execImpl(ffmpegPath, ['-hide_banner', '-loglevel', 'error', '-y', '-i', 'source.mp4', '-map', '0:v:0', '-map', '0:a:0', '-vf', captionBand + 'ass=subtitles.ass:fontsdir=fonts', '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '20', '-pix_fmt', 'yuv420p', '-c:a', 'copy', '-movflags', '+faststart', 'captioned.mp4'], { cwd: directory, encoding: 'utf8', timeout: 120000, maxBuffer: 1024 * 1024 });
     const result = await readFile(join(directory, 'captioned.mp4'));
     onAligned({ timingSource: 'audio', engine: transcript.engine || 'speech-recognition', cues: cues.map(({ text, start, end, stage }) => ({ text, start, end, stage })) });

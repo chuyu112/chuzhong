@@ -1,9 +1,14 @@
 import { createReadStream, statSync, existsSync } from 'node:fs';
 import { resolve } from 'node:path';
 
-export function sendSessionVideo(req, res, send, data, userId, session, index) {
+export async function sendSessionVideo(req, res, send, data, userId, session, index, storage) {
   const ref = session?.messages?.[index]?.generatedVideoRef;
   const download = new URL(req.url, 'http://localhost').searchParams.get('download') === '1';
+  if (ref?.storage === 'oss') {
+    if (!storage?.configured || !storage.validRef(ref, userId)) return send(res, 404, { error: '视频不存在' });
+    const location = await storage.signedUrl(ref, { method: req.method, download });
+    res.writeHead(307, { location, 'cache-control': 'private, no-store', 'referrer-policy': 'no-referrer' }); res.end(); return;
+  }
   if (!ref || ref.mimeType !== 'video/mp4' || !/^[a-f0-9]{64}$/.test(ref.filename)) return send(res, 404, { error: '视频不存在' });
   // Optional, prebuilt streaming copies leave the original available for downloads.
   const original = resolve(data, 'videos', userId, ref.filename);
@@ -11,7 +16,7 @@ export function sendSessionVideo(req, res, send, data, userId, session, index) {
   const file = !download && existsSync(streaming) ? streaming : original;
   let size; try { size = statSync(file).size; } catch { return send(res, 404, { error: '视频不存在' }); }
   const headers = { 'content-type': 'video/mp4', 'cache-control': 'private, no-store', 'x-content-type-options': 'nosniff', 'accept-ranges': 'bytes' };
-  if (download) headers['content-disposition'] = 'attachment; filename="xiaozhi-video.mp4"';
+  if (download) headers['content-disposition'] = 'attachment; filename="AI-family-education.mp4"';
   let start = 0, end = size - 1, status = 200;
   if (req.headers.range) {
     const match = /^bytes=(\d*)-(\d*)$/.exec(req.headers.range);

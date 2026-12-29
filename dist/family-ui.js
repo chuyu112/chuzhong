@@ -56,7 +56,7 @@ export function setupFamily({ api, action, node, toast }) {
       renderMathInElement(text, { delimiters: [{ left: '$$', right: '$$', display: true }, { left: '\\[', right: '\\]', display: true }, { left: '\\(', right: '\\)', display: false }, { left: '$', right: '$', display: false }], throwOnError: false, trust: false, maxExpand: 1000, maxSize: 20 });
       row.append(text);
       attachPracticeFigures(row,message.practiceFigures);
-      if(message.videoUrl){const video=node('video','family-learning-video');video.controls=true;video.playsInline=true;video.preload='metadata';video.src=message.videoUrl;video.setAttribute('aria-label','知识点视频讲解');row.append(video);}
+      if(message.videoUrl){const video=node('video','family-learning-video');video.controls=true;video.playsInline=true;video.preload='metadata';video.src=message.videoUrl;video.setAttribute('aria-label','知识点视频讲解');row.append(video);const download=node('a','video-download secondary','下载视频');const target=new URL(message.videoUrl,location.origin);target.searchParams.set('download','1');download.href=target.href;download.download='AI家庭教育视频.mp4';row.append(download);}
       else if(message.videoJob?.status==='pending')row.append(node('small','muted','视频制作中'));
       else if(message.videoError)row.append(node('small','muted',message.videoError));
       list.append(row);

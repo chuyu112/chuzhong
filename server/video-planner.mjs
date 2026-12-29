@@ -10,13 +10,15 @@ export async function planLearningVideo({ session, modelId, environment, memory,
   let previousRaw = '', issue = '';
   const subtitleRequest = '英语字幕由服务器依据成片实际发音对齐，不按预估时间硬压字幕。中文只用于字幕，不读进英文台词；台词逐字正确，不自行生成画面文字。保留正常语流和清楚发音，讲解可由原来的两位角色完成，不能引入第三位解说。';
   const diagnostics = [];
-  for (let attempt = 0; attempt < 2; attempt++) {
+  // A format repair must not consume the only chance to fix content. Keep the
+  // same abort budget and allow at most two content/structure repair rounds.
+  for (let attempt = 0; attempt < 3; attempt++) {
     let raw;
     try { raw = await runTutor({
       session: previousRaw ? { ...session, messages: [...session.messages, { role: 'assistant', content: previousRaw.slice(0, VIDEO_BRIEF_MAX_CHARACTERS + 64) }] } : session,
       modelId, environment, memory, agentName, signal, runModelOverride,
       generateVideo: true,
-      text: request + subtitleRequest + '先估算内容再分配时间，别为了三段结构删掉主线或重复全文。制作提示词不超过3000字，精简重复的镜头形容。' + (attempt ? `上一次具体校验问题：${issue}。修复这个问题并核对其余字段，只输出一个完整learning-video标记。英语必须teachingVersion:3，按内容安排normal、必需的breakdown讲解与关键表达复述、可选的新example，不使用slow阶段。knowledge保持三段10秒及原旁白字数要求。` : ''),
+      text: request + subtitleRequest + '先估算内容再分配时间，别为了三段结构删掉主线或重复全文。制作提示词不超过3000字，精简重复的镜头形容。' + (attempt ? `上一次具体校验问题：${issue}。此前发现的问题也必须保持修复：${diagnostics.map(item => item.issue).join('；')}。保留已经正确的主题、首演、解释及复述，修复问题并核对其余字段，只输出一个完整learning-video标记。时长不足时实际增加贴近主线的英文例句或解释及对应翻译和动作，不只改seconds/start/end，不重复旧台词。英语必须teachingVersion:3，按内容安排normal、必需的breakdown讲解与关键表达复述、可选的新example，不使用slow阶段。knowledge保持三段10秒及原旁白字数要求。` : ''),
     }); } catch (error) {
       // Only fixed labels and numeric HTTP codes are persisted, never provider bodies.
       const causes = { MODEL_RESPONSE_LIMIT: '脚本输出达到长度上限，内容未写完', MODEL_RESPONSE_EMPTY: '脚本文案模型返回空内容', MODEL_RESPONSE_UPSTREAM: '脚本文案模型接口异常', MODEL_RESPONSE_INCOMPLETE: '脚本文案模型回复中断', MODEL_RESPONSE_REFUSED: '脚本文案模型拒绝当前请求' };

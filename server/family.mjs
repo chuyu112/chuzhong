@@ -37,7 +37,7 @@ export function sendSessionImage(send, res, data, userId, session, index, item =
   return send(res, 200, readFileSync(path), ref.mimeType);
 }
 
-export function createFamilyRoutes({ db, data, readDocument, body, send }) {
+export function createFamilyRoutes({ db, data, readDocument, body, send, videoStorage }) {
   db.exec(`CREATE TABLE IF NOT EXISTS family_links(parent_id TEXT NOT NULL, student_id TEXT NOT NULL, created_at TEXT NOT NULL, PRIMARY KEY(parent_id,student_id));
     CREATE TABLE IF NOT EXISTS family_invites(code_hash TEXT PRIMARY KEY, student_id TEXT NOT NULL, expires_at INTEGER NOT NULL);`);
   const failures = new Map();
@@ -92,7 +92,7 @@ export function createFamilyRoutes({ db, data, readDocument, body, send }) {
       if (sessionId) {
         const saved = readDocument(`u:${studentId}:session:${sessionId}`, null);
         if (!saved) return reply(404, { error: '对话不存在' });
-        if (imageIndex !== undefined) { if(mediaType==='videos')sendSessionVideo(req,res,send,data,studentId,saved,Number(imageIndex));else sendSessionImage(send, res, data, studentId, saved, Number(imageIndex), Number(url.searchParams.get('item') || 0)); return true; }
+        if (imageIndex !== undefined) { if(mediaType==='videos')await sendSessionVideo(req,res,send,data,studentId,saved,Number(imageIndex),videoStorage);else sendSessionImage(send, res, data, studentId, saved, Number(imageIndex), Number(url.searchParams.get('item') || 0)); return true; }
         return reply(200, publicSession(saved, `/api/family/students/${studentId}/sessions/${sessionId}/images`));
       }
       const learning = readDocument(`u:${studentId}:learning`, { questions: [], attempts: [], helpEvents: [] });

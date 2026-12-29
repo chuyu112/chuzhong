@@ -3,7 +3,7 @@ import { DEFAULT_VOICE, VOICES, resolveVoice } from './voice-options.js';
 
 export function setupAppearance({ api, toast, speech, onAgentName }) {
   const $ = id => document.getElementById(id);
-  let saved = { agentName: DEFAULT_AGENT_NAME, theme: 'warm', background: 'plain', avatar: '', backgroundImage: '', voiceName: DEFAULT_VOICE, voiceRate: 0.9, celebration: true, celebrationSound: true }, draft = { ...saved };
+  let saved = { agentName: DEFAULT_AGENT_NAME, theme: 'warm', background: 'plain', avatar: '', backgroundImage: '', voiceName: DEFAULT_VOICE, voiceRate: 0.9, celebration: true, celebrationSound: true, autoDownloadVideos: false }, draft = { ...saved };
   const guard = fn => async event => { try { await fn(event); } catch (error) { $('custom-error').textContent = error.message; $('custom-error').hidden = false; } };
   function apply(value) {
     onAgentName?.(value.agentName || DEFAULT_AGENT_NAME);
@@ -35,6 +35,7 @@ export function setupAppearance({ api, toast, speech, onAgentName }) {
     $('custom-agent-name').value = draft.agentName;
     $('custom-celebration').checked = draft.celebration;
     $('custom-celebration-sound').checked = draft.celebrationSound;
+    $('custom-video-download').checked = draft.autoDownloadVideos;
     voices(); apply(draft); $('customize-dialog').showModal();
   };
   $('customize-close').onclick = () => { apply(saved); $('customize-dialog').close(); };
@@ -46,6 +47,7 @@ export function setupAppearance({ api, toast, speech, onAgentName }) {
   $('custom-voice').onchange = () => { draft.voiceName = $('custom-voice').value; };
   $('custom-celebration').onchange = () => { draft.celebration = $('custom-celebration').checked; };
   $('custom-celebration-sound').onchange = () => { draft.celebrationSound = $('custom-celebration-sound').checked; };
+  $('custom-video-download').onchange = () => { draft.autoDownloadVideos = $('custom-video-download').checked; };
   $('custom-rate').oninput = () => { draft.voiceRate = Number($('custom-rate').value); $('custom-rate-label').textContent = draft.voiceRate.toFixed(1) + ' 倍'; };
   $('custom-voice-preview').onclick = () => speech.toggle({
     text:`你好呀，我是${draft.agentName || DEFAULT_AGENT_NAME}。我们一起把问题想明白，一步一步来。`,
@@ -80,5 +82,5 @@ export function setupAppearance({ api, toast, speech, onAgentName }) {
     event.preventDefault(); $('custom-save').disabled = true; $('custom-error').hidden = true;
     try { saved = await api('/api/appearance', draft); $('customize-dialog').close(); apply(saved); toast('你的个性化设置已保存。'); } finally { $('custom-save').disabled = false; }
   });
-  return { refresh, voiceOptions, celebrationOptions: () => ({ visual: saved.celebration, sound: saved.celebrationSound }), agentName: () => saved.agentName || DEFAULT_AGENT_NAME };
+  return { refresh, voiceOptions, celebrationOptions: () => ({ visual: saved.celebration, sound: saved.celebrationSound }), autoDownloadVideos: () => saved.autoDownloadVideos === true, agentName: () => saved.agentName || DEFAULT_AGENT_NAME };
 }

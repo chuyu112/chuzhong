@@ -16,10 +16,12 @@ import { createVideoJobs } from './video-jobs.mjs';
 import { planLearningVideo } from './video-planner.mjs';
 import { wantsLearningVideo, extractVideoBrief } from './video-prompt.mjs';
 import { sendSessionVideo } from './video-delivery.mjs';
+import { createOssVideoStorage } from './video-storage.mjs';
 import { parseVideoCommand, queueVideoCommand } from './video-command.mjs';
 import { parseVideoRetry, replyToVideoRetry } from './video-retry.mjs';
 import { samples, grade, variant } from '../dist/core.js';
 import { buildStudentMemory, defaultProfile } from './memory.mjs';
+import { buildLearningMap } from './learning-map.mjs';
 import { createMathLearningTurn } from './math-learning.mjs';
 import { publicMathPractice, checkMathAnswer } from './math-practice.mjs';
 import {bankSummary,bankFigure,checkBankAnswer} from './math-question-bank.mjs';
@@ -58,9 +60,12 @@ const paperManifest=()=>{try{return JSON.parse(readFileSync(resolve(archive,'dow
 const environment=loadModelEnvironment();const models=availableModels(environment);
 const speech=createSpeechService({apiKey:loadSpeechKey()});
 const imageGeneration=createImageGenerationService({projectId:process.env.FLOVA_IMAGE_PROJECT_ID||'',cliPath:process.env.FLOVA_CLI_PATH||'flova'});
-const videoGeneration=createVideoGenerationService({enabled:process.env.LIBTV_VIDEO_ENABLED==='true',cliPath:process.env.LIBTV_CLI_PATH||'libtv',ffprobePath:process.env.FFPROBE_PATH||'ffprobe'});
+const videoStorageMode=process.env.EDU_VIDEO_STORAGE||'oss';
+if(!['oss','local'].includes(videoStorageMode))throw new Error('Unsupported video storage mode');
+const videoStorage=videoStorageMode==='oss'?createOssVideoStorage():null;
+const videoGeneration=createVideoGenerationService({enabled:process.env.LIBTV_VIDEO_ENABLED==='true'&&(videoStorageMode==='local'||videoStorage.configured),cliPath:process.env.LIBTV_CLI_PATH||'libtv',ffprobePath:process.env.FFPROBE_PATH||'ffprobe'});
 const canGenerateVideo=userId=>db.prepare('SELECT phone FROM accounts WHERE id=?').get(userId)?.phone==='13760481026';
-const videoJobs=createVideoJobs({canGenerate:canGenerateVideo,read:readDocument,write:writeDocument,provider:videoGeneration,data,plan:(session,job)=>planLearningVideo({session,modelId:job.modelId,environment,memory:buildStudentMemory(readDocument(`u:${job.userId}:learning`,{questions:[],attempts:[]}),readDocument(`u:${job.userId}:profile`,defaultProfile)),agentName:session.messages[job.messageIndex].agentName||'小直',signal:AbortSignal.timeout(180000)})});
+const videoJobs=createVideoJobs({canGenerate:canGenerateVideo,read:readDocument,write:writeDocument,provider:videoGeneration,data,storage:videoStorage,plan:(session,job)=>planLearningVideo({session,modelId:job.modelId,environment,memory:buildStudentMemory(readDocument(`u:${job.userId}:learning`,{questions:[],attempts:[]}),readDocument(`u:${job.userId}:profile`,defaultProfile)),agentName:session.messages[job.messageIndex].agentName||'小直',signal:AbortSignal.timeout(180000)})});
 if(videoGeneration.configured)videoJobs.recover(db.prepare("SELECT body FROM documents WHERE id LIKE 'u:%:video-job:%'").all());
 const busy=new Set();const host=process.env.EDU_HOST||'127.0.0.1';const port=Number(process.env.EDU_PORT||3018);
 const imageJobs=createImageJobs({read:readDocument,write:writeDocument,provider:imageGeneration,data,plan:(session,job)=>planLearningImage({session,modelId:job.modelId,environment,signal:AbortSignal.timeout(90000)})});
@@ -71,7 +76,7 @@ const MAX_CHAT_IMAGES=9,MAX_CHAT_IMAGE_BYTES=10*1024*1024,MAX_CHAT_IMAGES_TOTAL=
 function imageInput(value){const match=/^data:(image\/(?:jpeg|png|webp));base64,([A-Za-z0-9+/=]+)$/.exec(String(value));if(!match)throw Object.assign(new Error('请上传 JPG、PNG 或 WebP 图片'),{status:400});const bytes=Buffer.from(match[2],'base64');if(!bytes.length||bytes.length>MAX_CHAT_IMAGE_BYTES)throw Object.assign(new Error('单张图片不能超过 10 MB'),{status:400});return {mimeType:match[1],base64:match[2],bytes};}
 function imageInputs(input){const values=input.images!==undefined?input.images:input.image?[input.image]:[];if(!Array.isArray(values))throw Object.assign(new Error('图片附件格式不正确'),{status:400});if(values.length>MAX_CHAT_IMAGES)throw Object.assign(new Error(`一条消息最多附 ${MAX_CHAT_IMAGES} 张图片；整套试卷可以分批发送`),{status:400});const images=values.map(imageInput);if(images.reduce((sum,item)=>sum+item.bytes.length,0)>MAX_CHAT_IMAGES_TOTAL)throw Object.assign(new Error('这批图片总大小不能超过 30 MB，请分批发送'),{status:400});return images;}
 
-const familyRoutes=createFamilyRoutes({db,data,readDocument,body,send});
+const familyRoutes=createFamilyRoutes({db,data,readDocument,body,send,videoStorage});
 
 const server=createServer(async(req,res)=>{
  try{
@@ -120,9 +125,10 @@ const server=createServer(async(req,res)=>{
   }
   if(url.pathname==='/api/appearance'&&req.method==='GET')return send(res,200,appearance());
   if(url.pathname==='/api/appearance'&&req.method==='POST'){const settings=validateAppearance({...appearance(),...await body(req,1500000)});put('appearance',settings);return send(res,200,settings);}
-  if(url.pathname==='/api/config')return send(res,200,{backend:true,models,defaultModel:models.find(m=>m.id==='glm-5.3-flash'&&m.configured)?.id||models.find(m=>m.configured)?.id||'glm-5.3-flash',piVersion,mediaGeneration:imageGeneration.configured,imageModel:imageGeneration.configured?imageGeneration.model:null,videoGeneration:videoGeneration.configured&&canGenerateVideo(user.id),longTermMemory:true});
+  if(url.pathname==='/api/config')return send(res,200,{backend:true,models,defaultModel:models.find(m=>m.id==='kimi-k3'&&m.configured)?.id||models.find(m=>m.configured)?.id||'kimi-k3',piVersion,mediaGeneration:imageGeneration.configured,imageModel:imageGeneration.configured?imageGeneration.model:null,videoGeneration:videoGeneration.configured&&canGenerateVideo(user.id),longTermMemory:true});
   if(url.pathname==='/api/learning'&&req.method==='GET'){const learning=get('learning',{});return send(res,200,{...learning,questions:learning.questions.map(publicQuestion)});}
   if(url.pathname==='/api/memory'&&req.method==='GET')return send(res,200,memory());
+  if(url.pathname==='/api/learning-map'&&req.method==='GET')return send(res,200,buildLearningMap(memory()));
   if(url.pathname==='/api/media'&&req.method==='GET')return send(res,200,{items:mediaLibrary(db,user.id)});
   if(url.pathname==='/api/sessions'&&req.method==='GET'){
    return send(res,200,{sessions:sessionList(db,user.id)});
@@ -149,7 +155,7 @@ const server=createServer(async(req,res)=>{
    return send(res,200,{status:job.status,videoUrl:job.status==='completed'?`/api/sessions/${job.sessionId}/videos/${job.messageIndex}`:null,videoError:job.error||''});
   }
   const videoRoute=/^\/api\/sessions\/([\w-]{1,80})\/videos\/(\d{1,6})$/.exec(url.pathname);
-  if(videoRoute&&['GET','HEAD'].includes(req.method))return sendSessionVideo(req,res,send,data,user.id,get(`session:${videoRoute[1]}`,null),Number(videoRoute[2]));
+  if(videoRoute&&['GET','HEAD'].includes(req.method))return await sendSessionVideo(req,res,send,data,user.id,get(`session:${videoRoute[1]}`,null),Number(videoRoute[2]),videoStorage);
   if(videoRoute&&req.method==='POST')return send(res,410,{error:'视频生成入口已改为聊天命令，请输入 /视频生成。'});
 
   if(url.pathname.startsWith('/api/sessions/')&&req.method==='GET'){

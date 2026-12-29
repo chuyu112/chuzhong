@@ -21,7 +21,7 @@ export function loadModelEnvironment(source = process.env.CUIYI_SOURCE_DIR || re
 
 export function availableModels(environment) {
   // This is the application's allowed list, shared by the selector and chat API.
-  return textModels.filter(({ id }) => !id.startsWith('grok-')).map(({ id, label }) => {
+  return textModels.filter(({ id }) => !id.startsWith('grok-') && !['claude-opus-5.5', 'jk-claude-opus-5.5'].includes(id)).map(({ id, label }) => {
     const internalId = resolveTextModel(id);
     const provider = providerConfig(internalId, environment);
     return { id, label, configured: Boolean(provider?.key && provider?.url), vision: textModelSupportsDirectImageInput(internalId) };

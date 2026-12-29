@@ -5,7 +5,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 
 // Durable state is stored before any paid submission. Recovery only inspects
 // an already submitted node. It never repeats --run after an unknown outcome.
-export function createVideoJobs({ read, write, provider, plan, data, canGenerate = () => true, pollMs = 5000, waitMs = 10 * 60 * 1000 }) {
+export function createVideoJobs({ read, write, provider, plan, data, storage, canGenerate = () => true, pollMs = 5000, waitMs = 10 * 60 * 1000 }) {
   const active = new Set(), retrying = new Set();
   const jobKey = (userId, id) => `u:${userId}:video-job:${id}`;
   const sessionKey = (job) => `u:${job.userId}:session:${job.sessionId}`;
@@ -53,6 +53,12 @@ export function createVideoJobs({ read, write, provider, plan, data, canGenerate
           try { status = await provider.inspect(job.projectId, job.nodeId); } catch { await delay(pollMs); continue; }
           if (status.awaitingSubmission && Date.now() - job.submittedAt > 90000) throw new Error('submission not confirmed');
           if (status.status === 'completed') {
+            if (storage) {
+              stage = 'storing'; update(job, { stage });
+              const result = await storage.store(job, status.url);
+              update(job, { ...(result.audit ? { mediaAudit: result.audit } : {}), status: 'completed', stage: 'completed', completedAt: new Date().toISOString(), ref: result.ref });
+              break;
+            }
             stage = 'downloading'; update(job, { stage });
             const result = await provider.download(job.projectId, job.nodeId, status.url, job.brief);
             const filename = createHash('sha256').update(result.buffer).digest('hex');
@@ -68,10 +74,11 @@ export function createVideoJobs({ read, write, provider, plan, data, canGenerate
         // task instead of generating or charging again.
       } catch (error) {
         const planningCodes = ['VIDEO_PLANNING_TIMEOUT', 'VIDEO_MODEL_REQUEST_FAILED', 'VIDEO_SCRIPT_OUTPUT_LIMIT', 'VIDEO_BRIEF_INVALID'];
-        const failureCode = ['VIDEO_SUBTITLES_FAILED', 'VIDEO_SPEECH_ALIGNMENT_FAILED', 'VIDEO_SPEECH_RECOGNITION_FAILED'].includes(error.code) || planningCodes.includes(error.code) ? error.code : 'VIDEO_STAGE_FAILED';
+        const failureCode = ['VIDEO_STORAGE_FAILED', 'VIDEO_SUBTITLES_FAILED', 'VIDEO_SPEECH_ALIGNMENT_FAILED', 'VIDEO_SPEECH_RECOGNITION_FAILED'].includes(error.code) || planningCodes.includes(error.code) ? error.code : 'VIDEO_STAGE_FAILED';
         if (error.code === 'VIDEO_SUBTITLES_FAILED') stage = 'subtitling';
         if (['VIDEO_SPEECH_ALIGNMENT_FAILED', 'VIDEO_SPEECH_RECOGNITION_FAILED'].includes(error.code)) stage = 'speech_alignment';
         const reasons = { VIDEO_SPEECH_ALIGNMENT_FAILED: '视频的声音与脚本未能准确对应，这次先不显示错位字幕。', VIDEO_SPEECH_RECOGNITION_FAILED: '视频已生成，声音与字幕校对暂时未完成。', VIDEO_SCRIPT_OUTPUT_LIMIT: '视频脚本写到一半被截断，还没有开始生成视频。', VIDEO_PLANNING_TIMEOUT: '整理视频脚本超时，还没有开始生成视频。', VIDEO_MODEL_REQUEST_FAILED: '整理视频脚本时模型调用失败，还没有开始生成视频。', VIDEO_BRIEF_INVALID: '视频脚本还没整理完整，还没有开始生成视频。', VIDEO_SUBTITLES_FAILED: '视频已生成，字幕处理没完成。' };
+        reasons.VIDEO_STORAGE_FAILED = '视频已生成，云端保存尚未完成。';
         update(job, { status: 'failed', failureStage: stage, failureCode, failedAt: new Date().toISOString(), ...(planningCodes.includes(error.code) ? { diagnostics: error.diagnostics || [] } : {}), error: (reasons[failureCode] || '这次视频没生成成功。') + '你可以说“重试”，或“换个模型重试”。' });
       } finally { active.delete(id); }
     })();
@@ -98,6 +105,7 @@ export function createVideoJobs({ read, write, provider, plan, data, canGenerate
             if (!['pending', 'completed'].includes(remote.status)) throw Object.assign(new Error('原任务结果尚未确认，请稍后重试。'), { status: 409 });
             // Recover the existing submission, including a completed video
             // whose download failed. A retry must not pay for it twice.
+            if (storage && ['VIDEO_STORAGE_FAILED', 'VIDEO_SUBTITLES_FAILED', 'VIDEO_SPEECH_RECOGNITION_FAILED'].includes(job.failureCode)) job.storageAttempt = (job.storageAttempt || 0) + 1;
             delete job.error; update(job, { status: 'pending', stage: 'recovering' }); start(userId, id);
             return receipt();
           }
